@@ -630,6 +630,41 @@ async function getPeers(symbol) {
 
 // ---- core fetch + normalize ------------------------------------------------
 
+// ---- ownership % (Alpha Vantage OVERVIEW) --------------------------------
+// The free AV key is capped at 25 requests/day, so cache hard (ownership moves
+// slowly) and fail soft to null when the quota is spent. Only used to fill the
+// two ownership tiles on a single-ticker view — never in screener/lite mode.
+const AV_KEY = (process.env.ALPHA_VANTAGE_API_KEY || "").trim();
+const avCache = new Map(); // symbol -> { insiders, institutions, ts, ok }
+const AV_TTL_OK = 30 * 24 * 60 * 60 * 1000; // keep a good result 30 days
+const AV_TTL_MISS = 20 * 60 * 1000;         // wait 20 min before retrying a miss/quota
+async function getOwnership(symbol) {
+  const EMPTY = { insiders: null, institutions: null };
+  if (!AV_KEY) return EMPTY;
+  const hit = avCache.get(symbol);
+  if (hit && Date.now() - hit.ts < (hit.ok ? AV_TTL_OK : AV_TTL_MISS)) {
+    return { insiders: hit.insiders, institutions: hit.institutions };
+  }
+  try {
+    const r = await fetch(`https://www.alphavantage.co/query?function=OVERVIEW&symbol=${encodeURIComponent(symbol)}&apikey=${AV_KEY}`);
+    if (!r.ok) throw new Error(`AV ${r.status}`);
+    const j = await r.json();
+    const pctToDec = (v) => { const n = Number(v); return Number.isFinite(n) ? n / 100 : null; }; // AV gives %
+    // A rate-limit/quota reply carries Note/Information and no ownership fields.
+    if (j.Note || j.Information || j.PercentInsiders == null) {
+      avCache.set(symbol, { insiders: null, institutions: null, ts: Date.now(), ok: false });
+      return EMPTY;
+    }
+    const rec = { insiders: pctToDec(j.PercentInsiders), institutions: pctToDec(j.PercentInstitutions), ts: Date.now(), ok: true };
+    avCache.set(symbol, rec);
+    while (avCache.size > 500) avCache.delete(avCache.keys().next().value); // bound memory
+    return { insiders: rec.insiders, institutions: rec.institutions };
+  } catch {
+    avCache.set(symbol, { insiders: null, institutions: null, ts: Date.now(), ok: false });
+    return EMPTY;
+  }
+}
+
 async function getFundamentals(symbol, opts = {}) {
   const lite = !!opts.lite; // screener mode: skip news/peers/RPO/quarterly for speed
 
@@ -639,6 +674,8 @@ async function getFundamentals(symbol, opts = {}) {
   const quarterlyPromise = lite ? Promise.resolve([]) : getTimeSeries(symbol, "quarterly");
   const rpoPromise = lite ? Promise.resolve(null) : withTimeout(getRpoCached(symbol), 9000).catch(() => null);
   const peersPromise = lite ? Promise.resolve([]) : getPeers(symbol);
+  const ownershipPromise = lite ? Promise.resolve({ insiders: null, institutions: null })
+    : withTimeout(getOwnership(symbol), 6000).catch(() => ({ insiders: null, institutions: null }));
 
   // Current market data + metrics from Finnhub (parallel).
   const _day = (d) => d.toISOString().slice(0, 10);
@@ -752,6 +789,8 @@ async function getFundamentals(symbol, opts = {}) {
     numAnalysts,
   };
 
+  const ownership = await ownershipPromise; // Alpha Vantage insider/institutional %
+
   const current = {
     profitability: {
       grossMargin: pctd(m.grossMarginTTM),
@@ -800,8 +839,8 @@ async function getFundamentals(symbol, opts = {}) {
       fcfYield: latest.freeCashFlow != null && marketCap ? latest.freeCashFlow / marketCap : null,
     },
     capitalAllocation: {
-      heldPercentInsiders: null,      // Finnhub ownership is premium
-      heldPercentInstitutions: null,
+      heldPercentInsiders: ownership.insiders,        // Alpha Vantage (cached 30d)
+      heldPercentInstitutions: ownership.institutions,
       sharesOutstanding: sharesOut,
       beta: num(m.beta),
     },
