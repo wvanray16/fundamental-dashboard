@@ -238,55 +238,62 @@ async function getNews(symbol) {
   }
 }
 
-// ---- historical statements (SEC EDGAR companyfacts) ----------------------
-// One companyfacts fetch per company feeds every "over time" chart, the
-// share-count history, and the Piotroski F-Score. Cached (statements change
-// only quarterly). US filers only.
-const factsCache = new Map(); // cik10 -> { data, ts }
-async function getCompanyFacts(symbol) {
-  const map = await loadSecTickers();
-  const cik = map[symbol.toUpperCase()];
-  if (!cik) return null;
-  const hit = factsCache.get(cik);
-  if (hit && Date.now() - hit.ts < 6 * 60 * 60 * 1000) return hit.data;
-  const url = `https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`;
-  // NB: no manual Accept-Encoding — let fetch negotiate + auto-decompress gzip
-  // (keeps big filers like AAPL a small download and behaves the same on every
-  // Node version). Timeout + one retry so a slow/stalled SEC transfer can never
-  // hang the whole /fundamentals request.
-  let lastErr;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 12000);
-    try {
-      const r = await fetch(url, { headers: { "User-Agent": SEC_UA }, signal: ctl.signal });
-      if (!r.ok) throw new Error(`SEC facts ${r.status}`);
-      const data = await r.json();
-      factsCache.set(cik, { data, ts: Date.now() });
-      // Bound memory: companyfacts JSON is large (multi-MB), so keep only a few.
-      while (factsCache.size > 3) factsCache.delete(factsCache.keys().next().value);
-      return data;
-    } catch (e) {
-      lastErr = e;
-    } finally {
-      clearTimeout(timer);
-    }
+// ---- historical statements (SEC EDGAR companyconcept) --------------------
+// The one giant companyfacts file (multi-MB) is unreliable on Render for big
+// filers like AAPL (slow/stalled transfer). Instead we fetch each needed us-gaap
+// concept via the small companyconcept endpoint (KB each) — the same endpoint
+// that already powers RPO reliably on the live server. Fetched once per company
+// and cached; feeds every chart, the share history and the F-Score. US filers only.
+
+// Shared SEC rate limiter (SEC fair-access = 10 req/sec per IP; stay under it).
+const SEC_TIMES = [];
+const SEC_MAX = 8, SEC_WIN = 1000;
+function secTake() {
+  return new Promise((resolve) => {
+    const tick = () => {
+      const now = Date.now();
+      while (SEC_TIMES.length && SEC_TIMES[0] <= now - SEC_WIN) SEC_TIMES.shift();
+      if (SEC_TIMES.length < SEC_MAX) { SEC_TIMES.push(now); resolve(); }
+      else setTimeout(tick, 60);
+    };
+    tick();
+  });
+}
+// Rate-limited SEC GET: proper UA, native gzip (no manual header), hard timeout.
+async function secGet(url) {
+  await secTake();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12000);
+  try {
+    return await fetch(url, { headers: { "User-Agent": SEC_UA }, signal: ctl.signal });
+  } finally {
+    clearTimeout(timer);
   }
-  throw lastErr;
+}
+
+// Fetch one concept's raw USD/shares facts via companyconcept. Tries the tag
+// fallbacks in order and returns the first one the company actually reports.
+async function conceptFacts(cik, tags, unit = "USD") {
+  for (const t of tags) {
+    try {
+      const r = await secGet(`https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/${t}.json`);
+      if (r.status === 404) continue;           // company doesn't report this tag
+      if (!r.ok) throw new Error(`SEC concept ${t} ${r.status}`);
+      const j = await r.json();
+      const facts = (j.units && j.units[unit]) || [];
+      if (facts.length) return facts;
+    } catch { /* network/timeout on this tag — try the next */ }
+  }
+  return [];
 }
 
 const _days = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
-// First present tag's fact array for a unit.
-function tagUnits(gaap, tags, unit) {
-  for (const t of tags) if (gaap[t] && gaap[t].units[unit]) return gaap[t].units[unit];
-  return [];
-}
-// FLOW concept -> Map(end -> val): periods of a kind (annual ~365d | quarter ~90d),
+// FLOW facts -> Map(end -> val): periods of a kind (annual ~365d | quarter ~90d),
 // dedup by end-date (latest-filed wins).
-function flowByEnd(gaap, tags, kind, unit = "USD") {
+function flowByEnd(facts, kind) {
   const lo = kind === "annual" ? 350 : 80, hi = kind === "annual" ? 380 : 100;
   const m = new Map();
-  for (const f of tagUnits(gaap, tags, unit)) {
+  for (const f of facts || []) {
     if (f.val == null || !f.start || !f.end) continue;
     const d = _days(f.start, f.end);
     if (d < lo || d > hi) continue;
@@ -295,10 +302,10 @@ function flowByEnd(gaap, tags, kind, unit = "USD") {
   }
   return new Map([...m].map(([e, o]) => [e, o.val]));
 }
-// INSTANT concept -> Map(end -> val): dedup by end-date (latest-filed wins).
-function instantByEnd(gaap, tags, unit = "USD") {
+// INSTANT facts -> Map(end -> val): dedup by end-date (latest-filed wins).
+function instantByEnd(facts) {
   const m = new Map();
-  for (const f of tagUnits(gaap, tags, unit)) {
+  for (const f of facts || []) {
     if (f.val == null || !f.end || f.start) continue; // instants have no start
     const prev = m.get(f.end);
     if (!prev || (f.filed || "") > prev.filed) m.set(f.end, { val: f.val, filed: f.filed || "" });
@@ -325,29 +332,53 @@ const SEC_TAGS = {
   ltDebtCur: ["LongTermDebtCurrent", "DebtCurrent"],
   sharesFlow: ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasic"],
   sharesInstant: ["CommonStockSharesOutstanding"],
+  cashCombined: ["CashCashEquivalentsAndShortTermInvestments"],
+  cash: ["CashAndCashEquivalentsAtCarryingValue"],
+  sti: ["ShortTermInvestments"],
 };
 
-// Build a per-period series (kind = "annual" | "quarter") mirroring the old
-// Yahoo timeSeries row shape so the charts, share history and F-Score work as-is.
-function buildSecSeries(gaap, kind) {
-  const rev = flowByEnd(gaap, SEC_TAGS.revenue, kind);
-  const gp = flowByEnd(gaap, SEC_TAGS.grossProfit, kind);
-  const oi = flowByEnd(gaap, SEC_TAGS.operatingIncome, kind);
-  const ni = flowByEnd(gaap, SEC_TAGS.netIncome, kind);
-  const iexp = flowByEnd(gaap, SEC_TAGS.interestExpense, kind);
-  const pre = flowByEnd(gaap, SEC_TAGS.pretax, kind);
-  const tax = flowByEnd(gaap, SEC_TAGS.tax, kind);
-  const ocf = flowByEnd(gaap, SEC_TAGS.ocf, kind);
-  const capex = flowByEnd(gaap, SEC_TAGS.capex, kind);
-  const shFlow = flowByEnd(gaap, SEC_TAGS.sharesFlow, kind, "shares");
-  const eq = instantByEnd(gaap, SEC_TAGS.equity);
-  const assets = instantByEnd(gaap, SEC_TAGS.assets);
-  const liab = instantByEnd(gaap, SEC_TAGS.liabilities);
-  const ca = instantByEnd(gaap, SEC_TAGS.currentAssets);
-  const cl = instantByEnd(gaap, SEC_TAGS.currentLiabilities);
-  const ltdNon = instantByEnd(gaap, SEC_TAGS.ltDebtNon);
-  const ltdCur = instantByEnd(gaap, SEC_TAGS.ltDebtCur);
-  const shInst = instantByEnd(gaap, SEC_TAGS.sharesInstant, "shares");
+// Fetch every needed concept's facts once via small companyconcept calls (paced
+// by secTake) and cache the small bundle. Feeds both series and the cash figure.
+const secStmtCache = new Map(); // cik -> { bundle, ts }
+async function getSecStatements(cik) {
+  if (!cik) return null;
+  const hit = secStmtCache.get(cik);
+  if (hit && Date.now() - hit.ts < 6 * 60 * 60 * 1000) return hit.bundle;
+  const g = (tags, unit) => conceptFacts(cik, tags, unit);
+  const [revF, gpF, oiF, niF, iexpF, preF, taxF, ocfF, capexF, shFlowF, eqF, assetsF, liabF, caF, clF, ltdNonF, ltdCurF, shInstF, cashCombinedF, cashF, stiF] = await Promise.all([
+    g(SEC_TAGS.revenue), g(SEC_TAGS.grossProfit), g(SEC_TAGS.operatingIncome), g(SEC_TAGS.netIncome),
+    g(SEC_TAGS.interestExpense), g(SEC_TAGS.pretax), g(SEC_TAGS.tax), g(SEC_TAGS.ocf), g(SEC_TAGS.capex),
+    g(SEC_TAGS.sharesFlow, "shares"), g(SEC_TAGS.equity), g(SEC_TAGS.assets), g(SEC_TAGS.liabilities),
+    g(SEC_TAGS.currentAssets), g(SEC_TAGS.currentLiabilities), g(SEC_TAGS.ltDebtNon), g(SEC_TAGS.ltDebtCur),
+    g(SEC_TAGS.sharesInstant, "shares"), g(SEC_TAGS.cashCombined), g(SEC_TAGS.cash), g(SEC_TAGS.sti),
+  ]);
+  const bundle = { revF, gpF, oiF, niF, iexpF, preF, taxF, ocfF, capexF, shFlowF, eqF, assetsF, liabF, caF, clF, ltdNonF, ltdCurF, shInstF, cashCombinedF, cashF, stiF };
+  secStmtCache.set(cik, { bundle, ts: Date.now() });
+  while (secStmtCache.size > 25) secStmtCache.delete(secStmtCache.keys().next().value); // small — can keep many
+  return bundle;
+}
+
+// Build a per-period series (kind = "annual" | "quarter") from a statement bundle,
+// mirroring the old timeSeries row shape so charts, share history & F-Score work as-is.
+function buildSecSeries(b, kind) {
+  const rev = flowByEnd(b.revF, kind);
+  const gp = flowByEnd(b.gpF, kind);
+  const oi = flowByEnd(b.oiF, kind);
+  const ni = flowByEnd(b.niF, kind);
+  const iexp = flowByEnd(b.iexpF, kind);
+  const pre = flowByEnd(b.preF, kind);
+  const tax = flowByEnd(b.taxF, kind);
+  const ocf = flowByEnd(b.ocfF, kind);
+  const capex = flowByEnd(b.capexF, kind);
+  const shFlow = flowByEnd(b.shFlowF, kind);
+  const eq = instantByEnd(b.eqF);
+  const assets = instantByEnd(b.assetsF);
+  const liab = instantByEnd(b.liabF);
+  const ca = instantByEnd(b.caF);
+  const cl = instantByEnd(b.clF);
+  const ltdNon = instantByEnd(b.ltdNonF);
+  const ltdCur = instantByEnd(b.ltdCurF);
+  const shInst = instantByEnd(b.shInstF);
 
   const at = (m, e) => (m.has(e) ? m.get(e) : null);
   let series = [...rev.keys()].sort().map((end) => {
@@ -391,10 +422,11 @@ function buildSecSeries(gaap, kind) {
 
 async function getTimeSeries(symbol, type) {
   try {
-    const facts = await getCompanyFacts(symbol);
-    const gaap = facts && facts.facts && facts.facts["us-gaap"];
-    if (!gaap) return [];
-    return buildSecSeries(gaap, type === "annual" ? "annual" : "quarter");
+    const map = await loadSecTickers();
+    const cik = map[symbol.toUpperCase()];
+    if (!cik) return [];
+    const b = await getSecStatements(cik);
+    return b ? buildSecSeries(b, type === "annual" ? "annual" : "quarter") : [];
   } catch {
     return [];
   }
@@ -456,9 +488,7 @@ function withTimeout(promise, ms) {
 
 async function loadSecTickers() {
   if (SEC_TICKERS) return SEC_TICKERS;
-  const r = await fetch("https://www.sec.gov/files/company_tickers.json", {
-    headers: { "User-Agent": SEC_UA },
-  });
+  const r = await secGet("https://www.sec.gov/files/company_tickers.json");
   if (!r.ok) throw new Error(`SEC ticker list ${r.status}`);
   const j = await r.json();
   const map = {};
@@ -474,7 +504,7 @@ async function loadSecTickers() {
 // by period-end. Returns [] when the company doesn't report the concept (404).
 async function secConceptPoints(cik, concept) {
   const url = `https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/${concept}.json`;
-  const r = await fetch(url, { headers: { "User-Agent": SEC_UA, "Accept-Encoding": "gzip, deflate" } });
+  const r = await secGet(url); // shared rate limiter + timeout + native gzip
   if (r.status === 404) return [];
   if (!r.ok) throw new Error(`SEC concept ${concept} ${r.status}`);
   const j = await r.json();
@@ -719,14 +749,15 @@ async function getFundamentals(symbol, opts = {}) {
   // Total cash (cash + short-term investments) from SEC at the latest period end.
   let totalCash = null;
   try {
-    const facts = await getCompanyFacts(symbol);
-    const gaap = facts && facts.facts && facts.facts["us-gaap"];
-    if (gaap && latest.end) {
-      const combined = instantByEnd(gaap, ["CashCashEquivalentsAndShortTermInvestments"]);
+    const map = await loadSecTickers();
+    const cik = map[symbol.toUpperCase()];
+    const b = cik ? await getSecStatements(cik) : null; // cached — no extra fetch
+    if (b && latest.end) {
+      const combined = instantByEnd(b.cashCombinedF);
       if (combined.has(latest.end)) totalCash = combined.get(latest.end);
       else {
-        const cash = instantByEnd(gaap, ["CashAndCashEquivalentsAtCarryingValue"]);
-        const sti = instantByEnd(gaap, ["ShortTermInvestments"]);
+        const cash = instantByEnd(b.cashF);
+        const sti = instantByEnd(b.stiF);
         if (cash.has(latest.end)) totalCash = cash.get(latest.end) + (sti.has(latest.end) ? sti.get(latest.end) : 0);
       }
     }
