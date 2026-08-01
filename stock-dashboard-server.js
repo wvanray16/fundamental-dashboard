@@ -334,99 +334,116 @@ const SEC_TAGS = {
   sharesInstant: ["CommonStockSharesOutstanding"],
   cashCombined: ["CashCashEquivalentsAndShortTermInvestments"],
   cash: ["CashAndCashEquivalentsAtCarryingValue"],
-  sti: ["ShortTermInvestments"],
+  sti: ["ShortTermInvestments", "MarketableSecuritiesCurrent"],
 };
 
-// Fetch every needed concept's facts once via small companyconcept calls (paced
-// by secTake) and cache the small bundle. Feeds both series and the cash figure.
-const secStmtCache = new Map(); // cik -> { bundle, ts }
-async function getSecStatements(cik) {
-  if (!cik) return null;
-  const hit = secStmtCache.get(cik);
-  if (hit && Date.now() - hit.ts < 6 * 60 * 60 * 1000) return hit.bundle;
-  const g = (tags, unit) => conceptFacts(cik, tags, unit);
-  const [revF, gpF, oiF, niF, iexpF, preF, taxF, ocfF, capexF, shFlowF, eqF, assetsF, liabF, caF, clF, ltdNonF, ltdCurF, shInstF, cashCombinedF, cashF, stiF] = await Promise.all([
-    g(SEC_TAGS.revenue), g(SEC_TAGS.grossProfit), g(SEC_TAGS.operatingIncome), g(SEC_TAGS.netIncome),
-    g(SEC_TAGS.interestExpense), g(SEC_TAGS.pretax), g(SEC_TAGS.tax), g(SEC_TAGS.ocf), g(SEC_TAGS.capex),
-    g(SEC_TAGS.sharesFlow, "shares"), g(SEC_TAGS.equity), g(SEC_TAGS.assets), g(SEC_TAGS.liabilities),
-    g(SEC_TAGS.currentAssets), g(SEC_TAGS.currentLiabilities), g(SEC_TAGS.ltDebtNon), g(SEC_TAGS.ltDebtCur),
-    g(SEC_TAGS.sharesInstant, "shares"), g(SEC_TAGS.cashCombined), g(SEC_TAGS.cash), g(SEC_TAGS.sti),
-  ]);
-  const bundle = { revF, gpF, oiF, niF, iexpF, preF, taxF, ocfF, capexF, shFlowF, eqF, assetsF, liabF, caF, clF, ltdNonF, ltdCurF, shInstF, cashCombinedF, cashF, stiF };
-  secStmtCache.set(cik, { bundle, ts: Date.now() });
-  while (secStmtCache.size > 25) secStmtCache.delete(secStmtCache.keys().next().value); // small — can keep many
-  return bundle;
-}
-
-// Build a per-period series (kind = "annual" | "quarter") from a statement bundle,
-// mirroring the old timeSeries row shape so charts, share history & F-Score work as-is.
-function buildSecSeries(b, kind) {
-  const rev = flowByEnd(b.revF, kind);
-  const gp = flowByEnd(b.gpF, kind);
-  const oi = flowByEnd(b.oiF, kind);
-  const ni = flowByEnd(b.niF, kind);
-  const iexp = flowByEnd(b.iexpF, kind);
-  const pre = flowByEnd(b.preF, kind);
-  const tax = flowByEnd(b.taxF, kind);
-  const ocf = flowByEnd(b.ocfF, kind);
-  const capex = flowByEnd(b.capexF, kind);
-  const shFlow = flowByEnd(b.shFlowF, kind);
-  const eq = instantByEnd(b.eqF);
-  const assets = instantByEnd(b.assetsF);
-  const liab = instantByEnd(b.liabF);
-  const ca = instantByEnd(b.caF);
-  const cl = instantByEnd(b.clF);
-  const ltdNon = instantByEnd(b.ltdNonF);
-  const ltdCur = instantByEnd(b.ltdCurF);
-  const shInst = instantByEnd(b.shInstF);
-
-  const at = (m, e) => (m.has(e) ? m.get(e) : null);
-  let series = [...rev.keys()].sort().map((end) => {
-    const revenue = at(rev, end);
-    const grossProfit = at(gp, end), operatingIncome = at(oi, end), netIncome = at(ni, end);
-    const ebit = operatingIncome;
-    const interestExpense = at(iexp, end);
-    const pretaxIncome = at(pre, end), taxProvision = at(tax, end);
-    const equity = at(eq, end);
-    const opCashFlow = at(ocf, end), cpx = at(capex, end);
-    const freeCashFlow = opCashFlow != null && cpx != null ? opCashFlow - cpx : null;
-    const dn = at(ltdNon, end), dc = at(ltdCur, end);
-    const totalDebt = dn != null || dc != null ? (dn || 0) + (dc || 0) : null;
-    const taxRate = pretaxIncome && taxProvision != null && pretaxIncome !== 0
-      ? Math.min(Math.max(taxProvision / pretaxIncome, 0), 0.6) : 0.21;
-    const nopat = ebit != null ? ebit * (1 - taxRate) : null;
-    const investedCapital = equity != null || totalDebt != null ? (equity || 0) + (totalDebt || 0) : null;
-    const dt = new Date(end);
-    return {
-      year: dt.getUTCFullYear(),
-      label: kind === "quarter" ? `Q${Math.floor(dt.getUTCMonth() / 3) + 1} '${String(dt.getUTCFullYear()).slice(2)}` : undefined,
-      end,
-      revenue, grossProfit, operatingIncome, netIncome, ebit, interestExpense,
-      grossMargin: safeDiv(grossProfit, revenue),
-      operatingMargin: safeDiv(operatingIncome, revenue),
-      netMargin: safeDiv(netIncome, revenue),
-      interestCoverage: interestExpense && interestExpense !== 0 ? Math.abs(safeDiv(ebit, interestExpense)) : null,
-      totalEquity: equity, totalLiabilities: at(liab, end), totalAssets: at(assets, end), totalDebt,
-      debtToEquity: safeDiv(totalDebt, equity),
-      returnOnEquity: safeDiv(netIncome, equity),
-      operatingCashFlow: opCashFlow, capex: cpx, freeCashFlow,
-      fcfMargin: safeDiv(freeCashFlow, revenue),
-      roic: safeDiv(nopat, investedCapital),
-      currentAssets: at(ca, end), currentLiabilities: at(cl, end),
-      longTermDebt: at(ltdNon, end),
-      shares: at(shFlow, end) ?? at(shInst, end),
-    };
-  });
-  return kind === "quarter" ? series.slice(-8) : series.slice(-6);
-}
-
-async function getTimeSeries(symbol, type) {
+// Finnhub financials-reported returns the SAME as-reported XBRL (us-gaap concepts
+// + values) as SEC, but in ONE fast, reliable call per frequency (vs ~25 slow SEC
+// calls that stall on Render). Cached per (symbol, freq). US filers only.
+const stmtCache = new Map(); // `${symbol}-${freq}` -> { data, ts }
+async function getReported(symbol, freq, bulk) {
+  const cacheKey = `${symbol.toUpperCase()}-${freq}`;
+  const hit = stmtCache.get(cacheKey);
+  if (hit && Date.now() - hit.ts < 6 * 60 * 60 * 1000) return hit.data;
+  let data = [];
   try {
-    const map = await loadSecTickers();
-    const cik = map[symbol.toUpperCase()];
-    if (!cik) return [];
-    const b = await getSecStatements(cik);
-    return b ? buildSecSeries(b, type === "annual" ? "annual" : "quarter") : [];
+    const j = await fh(`/stock/financials-reported?symbol=${symbol}&freq=${freq}`, bulk);
+    data = (j && j.data) || [];
+  } catch { data = []; }
+  stmtCache.set(cacheKey, { data, ts: Date.now() });
+  while (stmtCache.size > 120) stmtCache.delete(stmtCache.keys().next().value);
+  return data;
+}
+
+// Flatten one report's income/balance/cashflow into concept -> value.
+function reportMap(report) {
+  const m = {}, R = (report && report.report) || {};
+  for (const sec of ["ic", "bs", "cf"]) for (const it of R[sec] || []) {
+    if (it && it.concept && it.value != null && m[it.concept] == null) m[it.concept] = Number(it.value);
+  }
+  return m;
+}
+const cpick = (m, tags) => {
+  for (const t of tags) { const v = m["us-gaap_" + t]; if (v != null && Number.isFinite(v)) return v; }
+  return null;
+};
+
+// Build one series row from period-scoped flow() and instant inst() getters,
+// mirroring the old timeSeries row shape so charts / share history / F-Score work.
+function buildRow({ end, year, q, flow, inst }) {
+  const revenue = flow(SEC_TAGS.revenue);
+  const grossProfit = flow(SEC_TAGS.grossProfit);
+  const operatingIncome = flow(SEC_TAGS.operatingIncome);
+  const netIncome = flow(SEC_TAGS.netIncome);
+  const ebit = operatingIncome;
+  const interestExpense = flow(SEC_TAGS.interestExpense);
+  const pretaxIncome = flow(SEC_TAGS.pretax), taxProvision = flow(SEC_TAGS.tax);
+  const opCashFlow = flow(SEC_TAGS.ocf), cpx = flow(SEC_TAGS.capex);
+  const freeCashFlow = opCashFlow != null && cpx != null ? opCashFlow - cpx : null;
+  const equity = inst(SEC_TAGS.equity);
+  const dn = inst(SEC_TAGS.ltDebtNon), dc = inst(SEC_TAGS.ltDebtCur);
+  const totalDebt = dn != null || dc != null ? (dn || 0) + (dc || 0) : null;
+  const taxRate = pretaxIncome && taxProvision != null && pretaxIncome !== 0
+    ? Math.min(Math.max(taxProvision / pretaxIncome, 0), 0.6) : 0.21;
+  const nopat = ebit != null ? ebit * (1 - taxRate) : null;
+  const investedCapital = equity != null || totalDebt != null ? (equity || 0) + (totalDebt || 0) : null;
+  const cashCombined = inst(SEC_TAGS.cashCombined);
+  const cash = cashCombined != null ? cashCombined
+    : (inst(SEC_TAGS.cash) != null ? inst(SEC_TAGS.cash) + (inst(SEC_TAGS.sti) || 0) : null);
+  return {
+    year, label: q ? `Q${q} '${String(year).slice(2)}` : undefined, end,
+    revenue, grossProfit, operatingIncome, netIncome, ebit, interestExpense,
+    grossMargin: safeDiv(grossProfit, revenue),
+    operatingMargin: safeDiv(operatingIncome, revenue),
+    netMargin: safeDiv(netIncome, revenue),
+    interestCoverage: interestExpense && interestExpense !== 0 ? Math.abs(safeDiv(ebit, interestExpense)) : null,
+    totalEquity: equity, totalLiabilities: inst(SEC_TAGS.liabilities), totalAssets: inst(SEC_TAGS.assets), totalDebt,
+    debtToEquity: safeDiv(totalDebt, equity),
+    returnOnEquity: safeDiv(netIncome, equity),
+    operatingCashFlow: opCashFlow, capex: cpx, freeCashFlow,
+    fcfMargin: safeDiv(freeCashFlow, revenue),
+    roic: safeDiv(nopat, investedCapital),
+    currentAssets: inst(SEC_TAGS.currentAssets), currentLiabilities: inst(SEC_TAGS.currentLiabilities),
+    longTermDebt: inst(SEC_TAGS.ltDebtNon),
+    shares: inst(SEC_TAGS.sharesInstant) ?? flow(SEC_TAGS.sharesFlow),
+    cash,
+  };
+}
+// Annual: each report is one fiscal year (as-reported = flow = instant).
+function buildAnnualSeries(reports) {
+  return (reports || [])
+    .filter((r) => r && r.endDate)
+    .map((r) => { const m = reportMap(r); const g = (tags) => cpick(m, tags);
+      return buildRow({ end: String(r.endDate).slice(0, 10), year: r.year, q: 0, flow: g, inst: g }); })
+    .sort((a, b) => (a.end < b.end ? -1 : 1)).slice(-6);
+}
+// Quarterly: flow items are cumulative (YTD) -> single quarter = this YTD minus
+// the prior quarter's YTD; instant (balance-sheet) items are point-in-time.
+function buildQuarterlySeries(reports) {
+  const byYQ = new Map();
+  for (const r of reports || []) {
+    if (r && r.endDate && r.quarter) byYQ.set(`${r.year}-${r.quarter}`, { m: reportMap(r), end: String(r.endDate).slice(0, 10), year: r.year, q: r.quarter });
+  }
+  const rows = [];
+  for (const { m, end, year, q } of byYQ.values()) {
+    const prev = q > 1 ? byYQ.get(`${year}-${q - 1}`) : null;
+    const flow = (tags) => {
+      const cur = cpick(m, tags);
+      if (cur == null) return null;
+      if (q === 1 || !prev) return cur;
+      const p = cpick(prev.m, tags);
+      return p == null ? null : cur - p;
+    };
+    const inst = (tags) => cpick(m, tags);
+    rows.push(buildRow({ end, year, q, flow, inst }));
+  }
+  return rows.sort((a, b) => (a.end < b.end ? -1 : 1)).slice(-8);
+}
+
+async function getTimeSeries(symbol, type, lite) {
+  try {
+    if (type === "annual") return buildAnnualSeries(await getReported(symbol, "annual", !!lite));
+    return buildQuarterlySeries(await getReported(symbol, "quarterly", !!lite));
   } catch {
     return [];
   }
@@ -715,8 +732,8 @@ async function getFundamentals(symbol, opts = {}) {
 
   // SEC (statements/F-Score/RPO) + Finnhub (news/peers) — kicked off in parallel.
   const newsPromise = lite ? Promise.resolve([]) : getNews(symbol);
-  const annualPromise = getTimeSeries(symbol, "annual"); // needed for score
-  const quarterlyPromise = lite ? Promise.resolve([]) : getTimeSeries(symbol, "quarterly");
+  const annualPromise = getTimeSeries(symbol, "annual", lite); // needed for score
+  const quarterlyPromise = lite ? Promise.resolve([]) : getTimeSeries(symbol, "quarterly", false);
   const rpoPromise = lite ? Promise.resolve(null) : withTimeout(getRpoCached(symbol), 9000).catch(() => null);
   const peersPromise = lite ? Promise.resolve([]) : getPeers(symbol);
   const ownershipPromise = lite ? Promise.resolve({ insiders: null, institutions: null })
@@ -747,21 +764,8 @@ async function getFundamentals(symbol, opts = {}) {
   const ebitda = m.ebitdPerShareTTM != null && sharesOut != null ? num(m.ebitdPerShareTTM) * sharesOut : null;
 
   // Total cash (cash + short-term investments) from SEC at the latest period end.
-  let totalCash = null;
-  try {
-    const map = await loadSecTickers();
-    const cik = map[symbol.toUpperCase()];
-    const b = cik ? await getSecStatements(cik) : null; // cached — no extra fetch
-    if (b && latest.end) {
-      const combined = instantByEnd(b.cashCombinedF);
-      if (combined.has(latest.end)) totalCash = combined.get(latest.end);
-      else {
-        const cash = instantByEnd(b.cashF);
-        const sti = instantByEnd(b.stiF);
-        if (cash.has(latest.end)) totalCash = cash.get(latest.end) + (sti.has(latest.end) ? sti.get(latest.end) : 0);
-      }
-    }
-  } catch {}
+  // Cash comes from the latest annual report (Finnhub financials-reported).
+  const totalCash = latest && latest.cash != null ? latest.cash : null;
 
   const totalDebt = latest.totalDebt ?? null;
   const netDebt = totalDebt != null && totalCash != null ? totalDebt - totalCash : null;
