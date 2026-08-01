@@ -249,15 +249,30 @@ async function getCompanyFacts(symbol) {
   if (!cik) return null;
   const hit = factsCache.get(cik);
   if (hit && Date.now() - hit.ts < 6 * 60 * 60 * 1000) return hit.data;
-  const r = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, {
-    headers: { "User-Agent": SEC_UA, "Accept-Encoding": "gzip, deflate" },
-  });
-  if (!r.ok) throw new Error(`SEC facts ${r.status}`);
-  const data = await r.json();
-  factsCache.set(cik, { data, ts: Date.now() });
-  // Bound memory: companyfacts JSON is large (multi-MB), so keep only a few.
-  while (factsCache.size > 5) factsCache.delete(factsCache.keys().next().value);
-  return data;
+  const url = `https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`;
+  // NB: no manual Accept-Encoding — let fetch negotiate + auto-decompress gzip
+  // (keeps big filers like AAPL a small download and behaves the same on every
+  // Node version). Timeout + one retry so a slow/stalled SEC transfer can never
+  // hang the whole /fundamentals request.
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 12000);
+    try {
+      const r = await fetch(url, { headers: { "User-Agent": SEC_UA }, signal: ctl.signal });
+      if (!r.ok) throw new Error(`SEC facts ${r.status}`);
+      const data = await r.json();
+      factsCache.set(cik, { data, ts: Date.now() });
+      // Bound memory: companyfacts JSON is large (multi-MB), so keep only a few.
+      while (factsCache.size > 3) factsCache.delete(factsCache.keys().next().value);
+      return data;
+    } catch (e) {
+      lastErr = e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr;
 }
 
 const _days = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
