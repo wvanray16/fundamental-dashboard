@@ -13,6 +13,7 @@ import express from "express";
 import cors from "cors";
 import path from "path";
 import crypto from "crypto";
+import net from "net";
 import { fileURLToPath } from "url";
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -79,8 +80,47 @@ app.use(express.json()); // parse JSON bodies (used by POST /login)
 // ---- shared login gate -----------------------------------------------------
 // One shared password for all students. The password is NEVER stored in this
 // (public) repo — it's read from the APP_PASSWORD env var (set in Render). If
-// APP_PASSWORD is unset the gate is disabled, so local dev stays open.
+// APP_PASSWORD is unset the gate is disabled, so local dev stays open — but a
+// hosted copy refuses to start, so a lost setting can never open the site to everyone.
 const GATE_PASSWORD = (process.env.APP_PASSWORD || "").trim();
+const HOSTED = Boolean(process.env.RENDER) || process.env.NODE_ENV === "production";
+if (HOSTED && !GATE_PASSWORD) {
+  console.error("APP_PASSWORD is not set. Refusing to start without the login gate.");
+  process.exit(1);
+}
+
+// ---- per-visitor limits ----------------------------------------------------
+// Everyone shares one password, so visitors are told apart by network address.
+// On Render all traffic arrives through Cloudflare, which sets cf-connecting-ip
+// itself; X-Forwarded-For is NOT used because a visitor can forge it. IPv6 is
+// grouped by /64, since one connection usually controls a whole /64.
+function visitorId(req) {
+  const hdr = process.env.RENDER ? String(req.headers["cf-connecting-ip"] || "") : "";
+  const ip = (net.isIP(hdr) ? hdr : req.socket.remoteAddress || "unknown").replace(/^::ffff:/i, "");
+  if (!net.isIPv6(ip)) return ip;
+  const [head, tail] = ip.split("%")[0].split("::");
+  const h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
+  const full = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return full.slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(":") + "::/64";
+}
+// Sliding-window counter per visitor. wait() = seconds until allowed (0 = go ahead).
+function makeLimiter(max, windowMs) {
+  const seen = new Map(); // visitor -> timestamps
+  const recent = (id) => (seen.get(id) || []).filter((t) => Date.now() - t < windowMs);
+  return {
+    wait(id) {
+      const r = recent(id);
+      return r.length < max ? 0 : Math.max(1, Math.ceil((windowMs - (Date.now() - r[0])) / 1000));
+    },
+    hit(id) {
+      const r = recent(id);
+      r.push(Date.now());
+      seen.delete(id); seen.set(id, r); // newest last, so the oldest visitor is dropped first
+      while (seen.size > 5000) seen.delete(seen.keys().next().value); // bound memory
+    },
+  };
+}
+const loginFails = makeLimiter(10, 15 * 60 * 1000); // 10 wrong passwords per 15 min
 // Unforgeable cookie value derived from the password. A visitor can't produce
 // it without knowing the password, so a stolen/guessed cookie isn't possible.
 const AUTH_TOKEN = GATE_PASSWORD
@@ -131,7 +171,7 @@ const LOGIN_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
       try{
         var r=await fetch("/login",{method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({password:document.getElementById("p").value})});
-        if(r.ok){location.href="/";} else{e.textContent="Incorrect password. Try again.";}
+        if(r.ok){location.href="/";} else if(r.status===429){e.textContent="Too many wrong passwords. Wait 15 minutes, then try again.";} else{e.textContent="Incorrect password. Try again.";}
       }catch(_){e.textContent="Something went wrong. Try again.";}
     });
   </script>
@@ -151,6 +191,12 @@ app.use((req, res, next) => {
 });
 
 app.post("/login", (req, res) => {
+  const visitor = visitorId(req);
+  const wait = loginFails.wait(visitor);
+  if (wait) {
+    res.set("Retry-After", String(wait));
+    return res.status(429).json({ error: "Too many wrong passwords. Try again later." });
+  }
   const pw = req.body && typeof req.body.password === "string" ? req.body.password : "";
   if (GATE_PASSWORD && safeEq(pw, GATE_PASSWORD)) {
     res.setHeader(
@@ -159,6 +205,7 @@ app.post("/login", (req, res) => {
     );
     return res.json({ ok: true });
   }
+  loginFails.hit(visitor);
   return res.status(401).json({ error: "Incorrect password." });
 });
 
@@ -930,13 +977,51 @@ async function getFundamentals(symbol, opts = {}) {
 
 app.get("/health", (_req, res) => res.json({ ok: true, port: PORT }));
 
+// One uncached lookup costs up to ~28 of the 55 Finnhub calls allowed per minute, so
+// without limits a single visitor could queue enough to block the whole class.
+// Finished lookups are reused for 5 minutes, and simultaneous requests for the same
+// ticker share one lookup; neither counts against any limit.
+const LOOKUP_TTL_MS = 5 * 60 * 1000;
+const LOOKUP_MAX_ACTIVE = 4;              // new lookups in progress, everyone together
+const LOOKUP_MAX_PER_VISITOR = 2;         // ...and per visitor, so others always get a turn
+const lookupRate = makeLimiter(15, 10 * 60 * 1000); // 15 new tickers per 10 min per visitor
+const lookupCache = new Map();            // ticker -> { data, ts }
+const lookupActive = new Map();           // ticker -> { promise, visitor }
+
+class BusyError extends Error {
+  constructor(message, retryAfter) { super(message); this.retryAfter = retryAfter; }
+}
+function lookup(ticker, visitor) {
+  const hit = lookupCache.get(ticker);
+  if (hit && Date.now() - hit.ts < LOOKUP_TTL_MS) return hit.data;
+  const running = lookupActive.get(ticker);
+  if (running) return running.promise;
+
+  const wait = lookupRate.wait(visitor);
+  if (wait) throw new BusyError("You've looked up a lot of new tickers. Wait " + Math.ceil(wait / 60) + " min, then try again.", wait);
+  const mine = [...lookupActive.values()].filter((l) => l.visitor === visitor).length;
+  if (mine >= LOOKUP_MAX_PER_VISITOR || lookupActive.size >= LOOKUP_MAX_ACTIVE) {
+    throw new BusyError("The data server is busy. Try again in a minute.", 30);
+  }
+  lookupRate.hit(visitor);
+  const promise = getFundamentals(ticker)
+    .then((data) => {
+      lookupCache.delete(ticker); lookupCache.set(ticker, { data, ts: Date.now() });
+      while (lookupCache.size > 150) lookupCache.delete(lookupCache.keys().next().value); // bound memory
+      return data;
+    })
+    .finally(() => lookupActive.delete(ticker));
+  lookupActive.set(ticker, { promise, visitor });
+  return promise;
+}
+
 app.get("/fundamentals/:ticker", async (req, res) => {
   const ticker = String(req.params.ticker || "").trim().toUpperCase();
   if (!ticker || !/^[A-Z0-9.\-^=]{1,12}$/.test(ticker)) {
     return res.status(400).json({ error: "Enter a valid ticker symbol." });
   }
   try {
-    const data = await getFundamentals(ticker);
+    const data = await lookup(ticker, visitorId(req));
     if (!data.profile.name || data.profile.price == null) {
       return res
         .status(404)
@@ -944,6 +1029,10 @@ app.get("/fundamentals/:ticker", async (req, res) => {
     }
     res.json(data);
   } catch (err) {
+    if (err instanceof BusyError) {
+      res.set("Retry-After", String(err.retryAfter));
+      return res.status(429).json({ error: err.message });
+    }
     const msg = String(err && err.message ? err.message : err);
     if (/not found|No fundamentals|Quote not found/i.test(msg)) {
       return res
@@ -1048,6 +1137,7 @@ const UNIVERSES = {
 };
 
 const SCREEN_TTL_MS = 6 * 60 * 60 * 1000; // reuse a completed scan for 6 hours
+const SCREEN_MIN_REFRESH_MS = 10 * 60 * 1000; // a forced rescan can't repeat sooner than this
 const SCREEN_CONCURRENCY = 5;             // parallel Yahoo pulls (gentle on rate limits)
 // One independent cache/state per universe.
 const screens = {};
@@ -1103,11 +1193,14 @@ async function runScreen(uid) {
 // or when ?refresh=1 is passed. ?u=nasdaq100|sp100 picks the universe (default
 // nasdaq100). The page polls this and shows a progress bar.
 app.get("/screen", (req, res) => {
-  const uid = UNIVERSES[req.query.u] ? req.query.u : "nasdaq100";
+  // Own keys only: a plain UNIVERSES[u] check also accepts "__proto__", which let one
+  // request write scan state onto Object.prototype and break every route until a restart.
+  const u = req.query.u;
+  const uid = typeof u === "string" && Object.hasOwn(UNIVERSES, u) ? u : "nasdaq100";
   const uni = UNIVERSES[uid];
   const st = screens[uid];
   const fresh = st.computedAt && Date.now() - st.computedAt < SCREEN_TTL_MS;
-  const force = req.query.refresh === "1";
+  const force = req.query.refresh === "1" && Date.now() - st.computedAt > SCREEN_MIN_REFRESH_MS;
   if (st.status !== "running" && (force || !fresh)) {
     runScreen(uid).catch((e) => {
       st.error = String(e && e.message ? e.message : e);

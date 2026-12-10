@@ -607,7 +607,7 @@ async function analyze(symbol) {
   if (!symbol) return;
   const main = document.getElementById("main");
   document.getElementById("go").disabled = true;
-  main.innerHTML = `<div class="loading"><div class="spin"></div>Pulling fundamentals for ${symbol}…</div>`;
+  main.innerHTML = `<div class="loading"><div class="spin"></div>Pulling fundamentals for ${escapeHtml(symbol)}…</div>`;
   Object.values(chartRegistry).forEach(c => c.destroy()); chartRegistry = {}; toggleCfg = {};
 
   try {
