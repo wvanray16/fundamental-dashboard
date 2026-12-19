@@ -220,7 +220,8 @@
   .tile .val.neg { color: var(--neg); }
   .tile .val.warn { color: var(--warn); }
   .tile .val.na { color: var(--faint); font-size: 18px; }
-  .tile .sub { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 6px; min-height: 14px; }
+  .tile .sub { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 6px; min-height: 16px; }
+  .tile .sub .spark { display: block; overflow: visible; }
 
   .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
   .chartcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 16px 12px; }
@@ -523,6 +524,21 @@ function money(n, cur = "USD") {
   return `${sign}${sym}${abs.toFixed(2)}`;
 }
 function pct(n, dp = 1) { return n == null ? "—" : `${(n*100).toFixed(dp)}%`; }
+// Share counts for the insider tiles. Zero is a real answer here ("nobody
+// traded"), so it reads as "None" rather than falling through to the em dash
+// that means "we don't know".
+function shareCount(n, signed = false) {
+  if (n == null) return "—";
+  if (n === 0) return "None";
+  const mag = money(Math.abs(n), "").replace("$", "");
+  const sign = signed ? (n > 0 ? "+" : "−") : "";
+  return `${sign}${mag} sh`;
+}
+function insiderSub(people, value, cur) {
+  if (!people) return "";
+  const who = `${people} insider${people > 1 ? "s" : ""}`;
+  return value ? `${who} · ${money(value, cur)}` : who;
+}
 function ratio(n, dp = 2) { return n == null ? "—" : `${n.toFixed(dp)}×`; }
 function plain(n, dp = 2) { return n == null ? "—" : n.toFixed(dp); }
 function fmtDate(iso) {
@@ -691,14 +707,20 @@ function render(d) {
   // 1. PROFITABILITY & RETURNS ON CAPITAL
   S.appendChild(sectionBlock({
     title: "Profitability & Returns on Capital",
-    note: "Does the business make money efficiently on the capital it uses?",
+    note: "Does the business make money efficiently on the capital it uses? Trend lines show the last several fiscal years, oldest to newest.",
     tiles: [
-      tile("Gross margin", pct(c.profitability.grossMargin), tone(c.profitability.grossMargin,{good:.4,ok:.2})),
-      tile("Operating margin", pct(c.profitability.operatingMargin), tone(c.profitability.operatingMargin,{good:.15,ok:.05})),
-      tile("Net margin", pct(c.profitability.netMargin), tone(c.profitability.netMargin,{good:.1,ok:.03})),
-      tile("Return on equity", pct(c.profitability.returnOnEquity), tone(c.profitability.returnOnEquity,{good:.15,ok:.08})),
-      tile("Return on assets", pct(c.profitability.returnOnAssets), tone(c.profitability.returnOnAssets,{good:.08,ok:.03})),
-      tile("ROIC (latest yr, est.)", pct(lastVal(ts,"roic")), tone(lastVal(ts,"roic"),{good:.12,ok:.06})),
+      tile("Gross margin", pct(c.profitability.grossMargin), tone(c.profitability.grossMargin,{good:.4,ok:.2}),
+           sparkOf(ts, "grossMargin")),
+      tile("Operating margin", pct(c.profitability.operatingMargin), tone(c.profitability.operatingMargin,{good:.15,ok:.05}),
+           sparkOf(ts, "operatingMargin")),
+      tile("Net margin", pct(c.profitability.netMargin), tone(c.profitability.netMargin,{good:.1,ok:.03}),
+           sparkOf(ts, "netMargin")),
+      tile("Return on equity", pct(c.profitability.returnOnEquity), tone(c.profitability.returnOnEquity,{good:.15,ok:.08}),
+           sparkOf(ts, "returnOnEquity")),
+      tile("Return on assets", pct(c.profitability.returnOnAssets), tone(c.profitability.returnOnAssets,{good:.08,ok:.03}),
+           sparkCalc(ts, r => sdiv(r.netIncome, r.totalAssets))),
+      tile("ROIC (latest yr, est.)", pct(lastVal(ts,"roic")), tone(lastVal(ts,"roic"),{good:.12,ok:.06}),
+           sparkOf(ts, "roic")),
     ],
     charts: [
       chartCard("margins", "Margins over time", "Gross · operating · net", true),
@@ -720,7 +742,8 @@ function render(d) {
       tile("Revenue growth (YoY)", pct(c.growth.revenueGrowthYoY), tone(c.growth.revenueGrowthYoY,{good:.12,ok:.03})),
       tile("Earnings growth (YoY)", pct(c.growth.earningsGrowthYoY), tone(c.growth.earningsGrowthYoY,{good:.12,ok:.0})),
       tile("Qtly earnings growth", pct(c.growth.earningsQuarterlyGrowth), tone(c.growth.earningsQuarterlyGrowth,{good:.1,ok:.0})),
-      tile("Revenue CAGR (period)", pct(cagr(ts,"revenue")), tone(cagr(ts,"revenue"),{good:.1,ok:.03})),
+      tile("Revenue CAGR (period)", pct(cagr(ts,"revenue")), tone(cagr(ts,"revenue"),{good:.1,ok:.03}),
+           sparkOf(ts, "revenue")),
     ],
     charts: [
       chartCard("revTrend", "Revenue over time", "Total revenue", true),
@@ -736,13 +759,17 @@ function render(d) {
   // 3. CASH FLOW QUALITY
   S.appendChild(sectionBlock({
     title: "Cash Flow Quality",
-    note: "Do reported profits turn into real cash?",
+    note: "Do reported profits turn into real cash? Trend lines show the last several fiscal years, oldest to newest.",
     tiles: [
-      tile("Operating cash flow", money(c.cashFlow.operatingCashFlow, cur), c.cashFlow.operatingCashFlow>0?"pos":c.cashFlow.operatingCashFlow<0?"neg":""),
-      tile("Free cash flow", money(c.cashFlow.freeCashFlow, cur), c.cashFlow.freeCashFlow>0?"pos":c.cashFlow.freeCashFlow<0?"neg":""),
+      tile("Operating cash flow", money(c.cashFlow.operatingCashFlow, cur), c.cashFlow.operatingCashFlow>0?"pos":c.cashFlow.operatingCashFlow<0?"neg":"",
+           sparkOf(ts, "operatingCashFlow")),
+      tile("Free cash flow", money(c.cashFlow.freeCashFlow, cur), c.cashFlow.freeCashFlow>0?"pos":c.cashFlow.freeCashFlow<0?"neg":"",
+           sparkOf(ts, "freeCashFlow")),
       tile("EBITDA", money(c.cashFlow.ebitda, cur)),
-      tile("Total cash", money(c.cashFlow.totalCash, cur)),
-      tile("FCF ÷ net income", ratio(fcfQuality(c)), tone(fcfQuality(c),{good:.9,ok:.5})),
+      tile("Total cash", money(c.cashFlow.totalCash, cur), "",
+           sparkOf(ts, "cash")),
+      tile("FCF ÷ net income", ratio(fcfQuality(c)), tone(fcfQuality(c),{good:.9,ok:.5}),
+           sparkCalc(ts, r => sdiv(r.freeCashFlow, r.netIncome))),
     ],
     charts: [
       chartCard("cashTrend", "Cash flow vs. earnings", "Operating CF, free CF and net income by year"),
@@ -757,15 +784,20 @@ function render(d) {
   // 4. BALANCE SHEET STRENGTH
   S.appendChild(sectionBlock({
     title: "Balance Sheet Strength",
-    note: "How fragile is it in a downturn?",
+    note: "How fragile is it in a downturn? Trend lines show the last several fiscal years, oldest to newest.",
     tiles: [
-      tile("Debt / equity", debtEquityStr(c.balanceSheet.debtToEquity), tone(deRatio(c.balanceSheet.debtToEquity),{good:.5,ok:1.5,higher:false})),
-      tile("Current ratio", plain(c.balanceSheet.currentRatio), tone(c.balanceSheet.currentRatio,{good:1.5,ok:1})),
+      tile("Debt / equity", debtEquityStr(c.balanceSheet.debtToEquity), tone(deRatio(c.balanceSheet.debtToEquity),{good:.5,ok:1.5,higher:false}),
+           sparkOf(ts, "debtToEquity", { higher: false })),
+      tile("Current ratio", plain(c.balanceSheet.currentRatio), tone(c.balanceSheet.currentRatio,{good:1.5,ok:1}),
+           sparkCalc(ts, r => sdiv(r.currentAssets, r.currentLiabilities))),
       tile("Quick ratio", plain(c.balanceSheet.quickRatio), tone(c.balanceSheet.quickRatio,{good:1,ok:.7})),
-      tile("Total debt", money(c.balanceSheet.totalDebt, cur)),
-      tile("Net debt", netDebtStr(c.balanceSheet.netDebt, cur), c.balanceSheet.netDebt != null && c.balanceSheet.netDebt <= 0 ? "pos" : ""),
+      tile("Total debt", money(c.balanceSheet.totalDebt, cur), "",
+           sparkOf(ts, "totalDebt", { higher: false })),
+      tile("Net debt", netDebtStr(c.balanceSheet.netDebt, cur), c.balanceSheet.netDebt != null && c.balanceSheet.netDebt <= 0 ? "pos" : "",
+           sparkCalc(ts, r => r.totalDebt != null && r.cash != null ? r.totalDebt - r.cash : null, { higher: false })),
       tile("Net debt / EBITDA", netDebtEbitdaStr(c.balanceSheet.netDebtToEbitda), netDebtEbitdaTone(c.balanceSheet.netDebtToEbitda)),
-      tile("Interest coverage", coverageStr(lastVal(ts,"interestCoverage")), tone(lastVal(ts,"interestCoverage"),{good:8,ok:3})),
+      tile("Interest coverage", coverageStr(lastVal(ts,"interestCoverage")), tone(lastVal(ts,"interestCoverage"),{good:8,ok:3}),
+           sparkOf(ts, "interestCoverage")),
     ],
     charts: [
       chartCard("deTrend", "Debt-to-equity over time", "Total debt ÷ shareholder equity"),
@@ -797,16 +829,26 @@ function render(d) {
   }));
   simpleBars("peBars", ["Trailing P/E","Forward P/E"], [c.valuation.trailingPE, c.valuation.forwardPE], "var-accent");
 
-  // 6. CAPITAL ALLOCATION / OWNERSHIP
+  // 6. CAPITAL ALLOCATION / INSIDER ACTIVITY
+  const ia = c.capitalAllocation.insiderActivity || {};
   S.appendChild(sectionBlock({
     title: "Management & Capital Allocation",
-    note: "Skin in the game and how capital is deployed.",
+    note: `Skin in the game and how capital is deployed. Insider figures cover open-market buys and sales over the last ${ia.months || 6} months — grants and option exercises are excluded.`,
     tiles: [
-      tile("Insider ownership", pct(c.capitalAllocation.heldPercentInsiders), tone(c.capitalAllocation.heldPercentInsiders,{good:.05,ok:.01})),
-      tile("Institutional own.", pct(c.capitalAllocation.heldPercentInstitutions)),
-      tile("Shares outstanding", money(c.capitalAllocation.sharesOutstanding,"").replace("$",""), ""),
+      tile("Insider buying (6 mo)", shareCount(ia.buyShares),
+           ia.buyShares ? "pos" : "",
+           insiderSub(ia.buyers, ia.buyValue, cur)),
+      tile("Insider selling (6 mo)", shareCount(ia.sellShares),
+           ia.sellShares ? "neg" : "",
+           insiderSub(ia.sellers, ia.sellValue, cur)),
+      tile("Net insider shares", shareCount(ia.netShares, true),
+           ia.netShares == null || ia.netShares === 0 ? "" : ia.netShares > 0 ? "pos" : "neg",
+           ia.netValue ? `${money(Math.abs(ia.netValue), cur)} net ${ia.netValue > 0 ? "bought" : "sold"}` : ""),
+      tile("Shares outstanding", money(c.capitalAllocation.sharesOutstanding,"").replace("$",""), "",
+           sparkOf(sh, "shares", { higher: false })),
       tile("Beta (volatility)", plain(c.capitalAllocation.beta)),
-      tile("ROIC (latest yr, est.)", pct(lastVal(ts,"roic")), tone(lastVal(ts,"roic"),{good:.12,ok:.06})),
+      tile("ROIC (latest yr, est.)", pct(lastVal(ts,"roic")), tone(lastVal(ts,"roic"),{good:.12,ok:.06}),
+           sparkOf(ts, "roic")),
     ],
     charts: [
       chartCard("sharesTrend", "Shares outstanding over time", "Diluted avg shares — falling = buybacks, rising = dilution"),
@@ -936,8 +978,9 @@ const TIP = {
   "FCF yield": "Free cash flow ÷ market value. The cash the business throws off relative to its price; higher is more attractive.",
   "Beta (volatility)": "How much the stock swings relative to the market. 1 moves with it; above 1 is more volatile, below 1 less.",
   "Shares outstanding": "Total shares in existence. A falling count (buybacks) lifts per-share value; a rising count dilutes owners.",
-  "Insider ownership": "Share of the company held by its executives and directors. Higher can mean management is aligned with shareholders.",
-  "Institutional own.": "Share of the company held by funds and large institutions.",
+  "Insider buying (6 mo)": "Shares that executives and directors bought on the open market in the last six months, from their SEC Form 4 filings. Grants and option exercises are left out — those are pay, not a vote of confidence. Insiders buy for one reason: they think the stock is cheap.",
+  "Insider selling (6 mo)": "Shares that executives and directors sold on the open market in the last six months. Read this more gently than buying: insiders sell to pay tax bills, to diversify, and on pre-set 10b5-1 schedules decided months in advance.",
+  "Net insider shares": "Open-market buys minus sells over the last six months. Positive means insiders put their own money in on balance; negative means they took money out. Clusters of buying by several insiders at once are the signal worth noticing.",
   "Dividend yield": "Annual dividend ÷ share price — the income return at today's price.",
   "Dividend rate": "The expected dividend per share over a year, in dollars.",
   "Payout ratio": "The slice of earnings paid out as dividends. Very high (above ~90%) can be hard to sustain.",
@@ -956,13 +999,50 @@ const TIP = {
   "RPO growth (YoY)": "Growth in total RPO versus a year earlier. Rising backlog signals future revenue momentum.",
 };
 
-function tile(label, val, cls = "") {
+// `sub` is the small line under the value. It holds either a sparkline (see
+// spark() below) or a short caption — never anything the user has typed, so
+// callers pass ready-made HTML.
+function tile(label, val, cls = "", sub = "") {
   const na = val === "—" ? "na" : "";
   const tip = TIP[label];
   const tipAttr = tip ? ` data-tip="${escapeHtml(tip)}"` : "";
   const cue = tip ? `<span class="tip-i" aria-hidden="true">i</span>` : "";
-  return `<div class="tile${tip ? " has-tip" : ""}"${tipAttr}><div class="label">${label}${cue}</div><div class="val ${cls} ${na}">${val}</div><div class="sub"></div></div>`;
+  return `<div class="tile${tip ? " has-tip" : ""}"${tipAttr}><div class="label">${label}${cue}</div><div class="val ${cls} ${na}">${val}</div><div class="sub">${sub}</div></div>`;
 }
+
+// ---------- sparklines ----------
+// A tile shows one number; the sparkline under it shows how that number got
+// there. Values arrive oldest-first from the annual series. Missing periods are
+// dropped rather than breaking the line into pieces — at this size a gap and a
+// kink are indistinguishable, and the shape is the point.
+// `higher: false` flips the colour for metrics where down is the good direction
+// (debt, leverage), so green always means "moving the right way".
+function spark(values, opts = {}) {
+  const v = (values || []).filter(n => n != null && Number.isFinite(n));
+  if (v.length < 3) return "";                 // two dots is a line, not a trend
+  const W = 64, H = 16, P = 2.5;
+  const min = Math.min(...v), max = Math.max(...v);
+  const span = max - min || 1;                 // a flat series draws a flat line
+  const step = (W - P * 2) / (v.length - 1);
+  const pts = v.map((n, i) => {
+    const x = P + i * step;
+    const y = H - P - ((n - min) / span) * (H - P * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const rising = v[v.length - 1] >= v[0];
+  const stroke = (opts.higher === false ? !rising : rising) ? "var(--pos)" : "var(--neg)";
+  const [lx, ly] = pts[pts.length - 1].split(",");
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true" focusable="false">`
+    + `<polyline points="${pts.join(" ")}" fill="none" stroke="${stroke}" stroke-width="1.25" `
+    + `stroke-linejoin="round" stroke-linecap="round" opacity="0.8"/>`
+    + `<circle cx="${lx}" cy="${ly}" r="1.8" fill="${stroke}"/></svg>`;
+}
+// Pull one key straight off the annual rows.
+function sparkOf(ts, key, opts) { return spark((ts || []).map(r => r[key]), opts); }
+// Derive a value per row (ratios the server doesn't store as their own field).
+function sparkCalc(ts, fn, opts) { return spark((ts || []).map(fn), opts); }
+// Guard for derived ratios: both sides present and the denominator non-zero.
+function sdiv(a, b) { return a != null && b != null && b !== 0 ? a / b : null; }
 function chartCard(id, title, note, toggle = false) {
   const seg = toggle
     ? `<span class="seg" data-chart="${id}">

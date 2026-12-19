@@ -739,38 +739,70 @@ async function getPeers(symbol) {
 
 // ---- core fetch + normalize ------------------------------------------------
 
-// ---- ownership % (Alpha Vantage OVERVIEW) --------------------------------
-// The free AV key is capped at 25 requests/day, so cache hard (ownership moves
-// slowly) and fail soft to null when the quota is spent. Only used to fill the
-// two ownership tiles on a single-ticker view — never in screener/lite mode.
-const AV_KEY = (process.env.ALPHA_VANTAGE_API_KEY || "").trim();
-const avCache = new Map(); // symbol -> { insiders, institutions, ts, ok }
-const AV_TTL_OK = 30 * 24 * 60 * 60 * 1000; // keep a good result 30 days
-const AV_TTL_MISS = 20 * 60 * 1000;         // wait 20 min before retrying a miss/quota
-async function getOwnership(symbol) {
-  const EMPTY = { insiders: null, institutions: null };
-  if (!AV_KEY) return EMPTY;
-  const hit = avCache.get(symbol);
-  if (hit && Date.now() - hit.ts < (hit.ok ? AV_TTL_OK : AV_TTL_MISS)) {
-    return { insiders: hit.insiders, institutions: hit.institutions };
-  }
+// ---- insider activity (Finnhub insider-transactions) ----------------------
+// Finnhub's ownership endpoints (/stock/ownership, /stock/fund-ownership) are
+// premium and answer 403 on the free plan, which is why the old Alpha Vantage
+// ownership tiles sat blank: that key allows only 25 calls a DAY. This endpoint
+// is free and uncapped, and says something more useful anyway.
+//
+// We count OPEN-MARKET trades only, i.e. SEC Form 4 transaction codes P (an
+// outright purchase) and S (an outright sale). Grants (A), option exercises (M)
+// and shares surrendered to cover tax (F) are compensation mechanics rather
+// than a judgement about the price, and they are big enough to bury the signal.
+const INSIDER_MONTHS = 6;
+const insiderCache = new Map();             // symbol -> { data, ts, ok }
+const INSIDER_TTL_OK = 12 * 60 * 60 * 1000; // Form 4s trickle in; half a day is plenty
+const INSIDER_TTL_MISS = 10 * 60 * 1000;    // retry a transient failure sooner
+
+// nulls mean "we could not find out". Zeros mean "we asked, there were none" —
+// a real and fairly common answer that the tiles should show as such.
+const INSIDER_UNKNOWN = {
+  buyShares: null, sellShares: null, netShares: null,
+  buyValue: null, sellValue: null, netValue: null,
+  buyers: 0, sellers: 0, trades: 0, filings: 0, months: INSIDER_MONTHS,
+};
+
+async function getInsiderActivity(symbol) {
+  const key = symbol.toUpperCase();
+  const hit = insiderCache.get(key);
+  if (hit && Date.now() - hit.ts < (hit.ok ? INSIDER_TTL_OK : INSIDER_TTL_MISS)) return hit.data;
+
   try {
-    const r = await fetch(`https://www.alphavantage.co/query?function=OVERVIEW&symbol=${encodeURIComponent(symbol)}&apikey=${AV_KEY}`);
-    if (!r.ok) throw new Error(`AV ${r.status}`);
-    const j = await r.json();
-    const pctToDec = (v) => { const n = Number(v); return Number.isFinite(n) ? n / 100 : null; }; // AV gives %
-    // A rate-limit/quota reply carries Note/Information and no ownership fields.
-    if (j.Note || j.Information || j.PercentInsiders == null) {
-      avCache.set(symbol, { insiders: null, institutions: null, ts: Date.now(), ok: false });
-      return EMPTY;
+    const to = new Date();
+    const from = new Date(to.getTime() - INSIDER_MONTHS * 30.44 * 86400000);
+    const ymd = (x) => x.toISOString().slice(0, 10);
+    const j = await fh(`/stock/insider-transactions?symbol=${symbol}&from=${ymd(from)}&to=${ymd(to)}`);
+    const rows = j && Array.isArray(j.data) ? j.data : [];
+
+    let buyShares = 0, sellShares = 0, buyValue = 0, sellValue = 0, trades = 0;
+    const buyers = new Set(), sellers = new Set();
+    for (const r of rows) {
+      const code = String((r && r.transactionCode) || "").toUpperCase();
+      if (code !== "P" && code !== "S") continue;            // open-market only
+      const change = Number(r.change);                       // signed share delta
+      if (!Number.isFinite(change) || change === 0) continue;
+      const price = Number(r.transactionPrice);
+      const value = Number.isFinite(price) && price > 0 ? Math.abs(change) * price : 0;
+      const who = String(r.name || "unnamed");
+      if (code === "P" && change > 0) {
+        buyShares += change; buyValue += value; buyers.add(who); trades++;
+      } else if (code === "S" && change < 0) {
+        sellShares += -change; sellValue += value; sellers.add(who); trades++;
+      }
     }
-    const rec = { insiders: pctToDec(j.PercentInsiders), institutions: pctToDec(j.PercentInstitutions), ts: Date.now(), ok: true };
-    avCache.set(symbol, rec);
-    while (avCache.size > 500) avCache.delete(avCache.keys().next().value); // bound memory
-    return { insiders: rec.insiders, institutions: rec.institutions };
+
+    const data = {
+      buyShares, sellShares, netShares: buyShares - sellShares,
+      buyValue, sellValue, netValue: buyValue - sellValue,
+      buyers: buyers.size, sellers: sellers.size,
+      trades, filings: rows.length, months: INSIDER_MONTHS,
+    };
+    insiderCache.set(key, { data, ts: Date.now(), ok: true });
+    while (insiderCache.size > 300) insiderCache.delete(insiderCache.keys().next().value);
+    return data;
   } catch {
-    avCache.set(symbol, { insiders: null, institutions: null, ts: Date.now(), ok: false });
-    return EMPTY;
+    insiderCache.set(key, { data: INSIDER_UNKNOWN, ts: Date.now(), ok: false });
+    return INSIDER_UNKNOWN;
   }
 }
 
@@ -783,8 +815,8 @@ async function getFundamentals(symbol, opts = {}) {
   const quarterlyPromise = lite ? Promise.resolve([]) : getTimeSeries(symbol, "quarterly", false);
   const rpoPromise = lite ? Promise.resolve(null) : withTimeout(getRpoCached(symbol), 9000).catch(() => null);
   const peersPromise = lite ? Promise.resolve([]) : getPeers(symbol);
-  const ownershipPromise = lite ? Promise.resolve({ insiders: null, institutions: null })
-    : withTimeout(getOwnership(symbol), 6000).catch(() => ({ insiders: null, institutions: null }));
+  const insiderPromise = lite ? Promise.resolve(INSIDER_UNKNOWN)
+    : withTimeout(getInsiderActivity(symbol), 8000).catch(() => INSIDER_UNKNOWN);
 
   // Current market data + metrics from Finnhub (parallel).
   const _day = (d) => d.toISOString().slice(0, 10);
@@ -886,7 +918,7 @@ async function getFundamentals(symbol, opts = {}) {
     numAnalysts,
   };
 
-  const ownership = await ownershipPromise; // Alpha Vantage insider/institutional %
+  const insiderActivity = await insiderPromise; // open-market Form 4 buys/sells, 6 mo
 
   const current = {
     profitability: {
@@ -936,8 +968,7 @@ async function getFundamentals(symbol, opts = {}) {
       fcfYield: latest.freeCashFlow != null && marketCap ? latest.freeCashFlow / marketCap : null,
     },
     capitalAllocation: {
-      heldPercentInsiders: ownership.insiders,        // Alpha Vantage (cached 30d)
-      heldPercentInstitutions: ownership.institutions,
+      insiderActivity,                               // Finnhub Form 4s (cached 12h)
       sharesOutstanding: sharesOut,
       beta: num(m.beta),
     },
