@@ -1,0 +1,88 @@
+name: Refresh institutional ownership
+
+# Fills in and maintains institutional-ownership.json without anyone running a
+# command. The free Alpha Vantage key allows 25 requests a day, so a single run
+# can only cover ~22 tickers; this runs nightly and the refresher is resumable,
+# so coverage completes on its own in about a week.
+#
+# After that it costs almost nothing: the script only re-fetches tickers older
+# than its --max-age (80 days), so most nights it finds nothing to do, exits,
+# and commits nothing. Roughly once a quarter — which is how often new 13Fs are
+# filed — it wakes up and refreshes everything over the following week.
+#
+# Needs one repository secret: ALPHA_VANTAGE_API_KEY
+#   Settings -> Secrets and variables -> Actions -> New repository secret
+# The deployed dashboard does NOT need that key; only this job uses it.
+
+on:
+  schedule:
+    # 09:00 UTC daily — after Alpha Vantage's daily counter has rolled over and
+    # well before US market hours, so it never competes with real lookups.
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Max tickers to fetch this run (daily cap is 25)"
+        required: false
+        default: "22"
+
+permissions:
+  contents: write       # needed to commit the refreshed snapshot back
+
+concurrency:
+  group: refresh-institutional
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Refresh the snapshot
+        env:
+          ALPHA_VANTAGE_API_KEY: ${{ secrets.ALPHA_VANTAGE_API_KEY }}
+          LIMIT: ${{ inputs.limit || '22' }}
+        run: |
+          if [ -z "$ALPHA_VANTAGE_API_KEY" ]; then
+            echo "::error::The ALPHA_VANTAGE_API_KEY repository secret is not set. \
+          Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          # The refresher reads the key from this env var, so nothing is written
+          # to disk and the value never appears in the log.
+          node tools/refresh-institutional.mjs --limit "$LIMIT"
+
+      - name: Commit the snapshot if it changed
+        run: |
+          if git diff --quiet -- institutional-ownership.json; then
+            echo "snapshot unchanged - nothing to commit"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add institutional-ownership.json
+
+          covered=$(node -e "const d=require('./institutional-ownership.json').data;console.log(Object.keys(d).length)")
+          git commit -m "Refresh institutional ownership snapshot (${covered} tickers)"
+
+          # Another push can land between checkout and here. Rebase and retry
+          # rather than failing the run; the snapshot is the only file we touch.
+          for attempt in 1 2 3; do
+            if git push; then
+              echo "pushed on attempt $attempt"
+              exit 0
+            fi
+            echo "push rejected, rebasing and retrying"
+            git pull --rebase --autostash origin main || true
+            sleep 5
+          done
+          echo "::error::Could not push the refreshed snapshot after 3 attempts."
+          exit 1
