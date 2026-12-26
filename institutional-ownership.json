@@ -1,7 +1,7 @@
 {
   "source": "Alpha Vantage INSTITUTIONAL_HOLDINGS (13F filings)",
   "note": "Refreshed by tools/refresh-institutional.mjs. 13Fs are quarterly, so these figures are as of each holder's last filing, not today.",
-  "generated": "2026-12-26T22:17:29.327Z",
+  "generated": "2026-12-26T22:38:17.243Z",
   "data": {
     "AAPL": {
       "pct": 0.77,
@@ -51,6 +51,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
     },
+    "AZN": {
+      "pct": 0.54,
+      "holders": 1710,
+      "increased": 738,
+      "decreased": 736,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-26"
+    },
     "COST": {
       "pct": 0.83,
       "holders": 4561,
@@ -80,6 +88,14 @@
       "holders": 6207,
       "increased": 2907,
       "decreased": 2708,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-26"
+    },
+    "INTU": {
+      "pct": 1,
+      "holders": 2025,
+      "increased": 911,
+      "decreased": 956,
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
     },
