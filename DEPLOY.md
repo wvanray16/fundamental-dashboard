@@ -29,6 +29,32 @@ deployed code never reads it. You DO still need the key on your own machine, in
 
 ---
 
+## Did my deploy actually land? (check this FIRST)
+
+Render's Auto-Deploy is **off**, so pushing to GitHub does not deploy. A push that was
+never deployed looks exactly like one that was — which is why a working change has
+twice looked broken. Before debugging anything, confirm which build is live:
+
+    https://fundamental-dashboard.onrender.com/health
+
+It needs no password and answers something like:
+
+    {"ok":true,"port":"10000","commit":"1d1f04e","branch":"main",
+     "started":"2026-12-26T23:04:11.000Z",
+     "snapshot":{"tickers":20,"generated":"2026-12-26"}}
+
+- **`commit`** is the build that is actually running. Compare it with the latest commit
+  on GitHub. If they differ, the deploy never happened — go to Render and click
+  **Manual Deploy → Deploy latest commit**. Nothing else is wrong.
+- **`snapshot.tickers`** is how many tickers have institutional data in the build being
+  served. A ticker not in that file shows "—" on its tile, which is correct, not a bug.
+- **`started`** is when the instance booted. It also changes when the service wakes from
+  sleep, so a recent time does NOT prove a fresh deploy — only `commit` does.
+
+(Running on your own machine, `commit` and `branch` both read `local`.)
+
+---
+
 ## The institutional-ownership snapshot
 
 `institutional-ownership.json` is a small data file that ships with the app. The server

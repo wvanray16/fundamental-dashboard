@@ -1033,7 +1033,29 @@ async function getFundamentals(symbol, opts = {}) {
 
 // ---- routes ----------------------------------------------------------------
 
-app.get("/health", (_req, res) => res.json({ ok: true, port: PORT }));
+// /health is the ONLY endpoint outside the password gate (see the gate middleware),
+// which makes it the only way to tell from outside which build is actually running.
+// That matters: Render's Auto-Deploy is off, so a push that was never deployed looks
+// exactly like a push that was — a confusion that has cost real debugging time twice.
+//
+// Render sets RENDER_GIT_COMMIT and RENDER_GIT_BRANCH at runtime. Running locally
+// there are none, so both read "local". Nothing here is sensitive: the repo is public
+// and a commit SHA is public with it.
+const BUILD_COMMIT = (process.env.RENDER_GIT_COMMIT || "").slice(0, 7) || "local";
+const BUILD_BRANCH = process.env.RENDER_GIT_BRANCH || "local";
+const STARTED_AT = new Date().toISOString();
+
+app.get("/health", (_req, res) => res.json({
+  ok: true,
+  port: PORT,
+  commit: BUILD_COMMIT,          // compare with GitHub's main to confirm a deploy landed
+  branch: BUILD_BRANCH,
+  started: STARTED_AT,           // when this instance booted; changes on every deploy/wake
+  snapshot: {                    // the 13F file this build is serving
+    tickers: Object.keys(INSTITUTIONAL.data).length,
+    generated: INSTITUTIONAL.generated ? INSTITUTIONAL.generated.slice(0, 10) : null,
+  },
+}));
 
 // One uncached lookup costs up to ~28 of the 55 Finnhub calls allowed per minute, so
 // without limits a single visitor could queue enough to block the whole class.
