@@ -19,21 +19,64 @@ The repo is public, so secrets live in Render env vars, never in the code:
 Save. Render redeploys. To change either later, just edit the value. (If APP_PASSWORD
 is removed the login gate turns off; if FINNHUB_API_KEY is missing, data won't load.)
 
-**ALPHA_VANTAGE_API_KEY is no longer used** and can be deleted from Render. It fed the
-old insider/institutional-ownership tiles, but its free tier allows only 25 requests a
-DAY, so those tiles were blank for almost every lookup. They have been replaced by
-insider buying and selling from Finnhub, which is free and uncapped. Nothing breaks if
-you leave the variable in place — the code simply never reads it.
+**ALPHA_VANTAGE_API_KEY is not used by the live server** and can be deleted from Render.
+It fed the old insider/institutional-ownership tiles, but its free tier allows only 25
+requests a DAY, so those tiles were blank for almost every lookup. Insider buying and
+selling now come from Finnhub (free, uncapped), and institutional ownership comes from
+a snapshot file (see below). Nothing breaks if you leave the variable in place — the
+deployed code never reads it. You DO still need the key on your own machine, in
+`local.env`, to refresh that snapshot.
 
 ---
 
-## Files that get deployed (upload these FIVE; nothing else)
+## The institutional-ownership snapshot
 
-    stock-dashboard.html        (the dashboard)
-    stock-dashboard-server.js   (the server: page + Finnhub + SEC data)
-    package.json                (start script: npm start)
+`institutional-ownership.json` is a small data file that ships with the app. The server
+reads it once at startup and uses it to fill the "Institutional own." tile. **The live
+server never calls Alpha Vantage** — that is the whole point of the file.
+
+Why a file instead of a live lookup: institutional holdings come from SEC 13F filings,
+which are published once a quarter. There is nothing to gain from fetching them on every
+page view, and the free Alpha Vantage key (25 requests a day) would be exhausted a few
+lookups into a class.
+
+### Refreshing it
+
+Run this on your own machine, not on Render:
+
+    node tools/refresh-institutional.mjs
+
+It fetches the stalest tickers first, up to 20 per run, pausing 2 seconds between calls
+(Alpha Vantage asks for no more than 1 per second). The free key allows 25 requests a
+day, so covering all ~168 tickers takes about a week of once-a-day runs. It is
+resumable — just run it again tomorrow; it skips what it already has and tells you how
+many are left. Useful flags:
+
+    --limit 5          fetch fewer (spend less of the daily 25)
+    --only AAPL,MSFT   refresh specific tickers
+    --max-age 80       re-fetch anything older than N days (default 80)
+    --dry-run          show what it would do, spend nothing
+
+Then upload the changed `institutional-ownership.json` and redeploy. Realistically this
+is worth doing once a quarter, a few weeks after each quarter ends, since that is when
+new 13Fs land.
+
+A ticker that is not in the file simply shows "—" on that tile. Nothing breaks, and the
+file can be missing entirely.
+
+---
+
+## Files that get deployed (upload these SIX; nothing else)
+
+    stock-dashboard.html          (the dashboard)
+    stock-dashboard-server.js     (the server: page + Finnhub + SEC data)
+    institutional-ownership.json  (13F snapshot — the server reads it at startup)
+    package.json                  (start script: npm start)
     package-lock.json
-    .gitignore                  (keeps node_modules out)
+    .gitignore                    (keeps node_modules out)
+
+`tools/refresh-institutional.mjs` lives in the repo for the record but is never run by
+the live server — it is a laptop tool. Harmless either way.
 
 Do NOT upload: node_modules, index.html, app.js, styles.css. They aren't used by
 the live dashboard.

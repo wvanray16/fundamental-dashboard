@@ -14,6 +14,7 @@ import cors from "cors";
 import path from "path";
 import crypto from "crypto";
 import net from "net";
+import fs from "fs";
 import { fileURLToPath } from "url";
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -739,6 +740,31 @@ async function getPeers(symbol) {
 
 // ---- core fetch + normalize ------------------------------------------------
 
+// ---- institutional ownership (SNAPSHOT — never a live call) ---------------
+// 13F holdings are published quarterly, so there is nothing to gain from
+// fetching them per page-view — and the free Alpha Vantage key allows only 25
+// requests a DAY, so trying would blank the tile for a whole class after the
+// first few lookups. Instead `tools/refresh-institutional.mjs` runs on a laptop
+// and writes institutional-ownership.json, which ships with the app. This
+// server never talks to Alpha Vantage.
+//
+// Read once at boot: the file only changes when a new one is deployed, and a
+// deploy restarts the process anyway.
+const INST_FILE = path.join(APP_DIR, "institutional-ownership.json");
+let INSTITUTIONAL = { generated: null, data: {} };
+try {
+  const parsed = JSON.parse(fs.readFileSync(INST_FILE, "utf8"));
+  if (parsed && typeof parsed === "object" && parsed.data) INSTITUTIONAL = parsed;
+  console.log(`institutional snapshot: ${Object.keys(INSTITUTIONAL.data).length} tickers`
+    + (INSTITUTIONAL.generated ? ` (generated ${INSTITUTIONAL.generated.slice(0, 10)})` : ""));
+} catch {
+  // Absent or malformed is fine — the tile just shows an em dash.
+  console.log("institutional snapshot: none found; that tile will show \u2014");
+}
+function getInstitutional(symbol) {
+  return INSTITUTIONAL.data[String(symbol).toUpperCase()] || null;
+}
+
 // ---- insider activity (Finnhub insider-transactions) ----------------------
 // Finnhub's ownership endpoints (/stock/ownership, /stock/fund-ownership) are
 // premium and answer 403 on the free plan, which is why the old Alpha Vantage
@@ -969,6 +995,7 @@ async function getFundamentals(symbol, opts = {}) {
     },
     capitalAllocation: {
       insiderActivity,                               // Finnhub Form 4s (cached 12h)
+      institutional: getInstitutional(symbol),       // local 13F snapshot, no API call
       sharesOutstanding: sharesOut,
       beta: num(m.beta),
     },
