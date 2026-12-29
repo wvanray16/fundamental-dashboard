@@ -1,7 +1,7 @@
 {
   "source": "Alpha Vantage INSTITUTIONAL_HOLDINGS (13F filings)",
   "note": "Refreshed by tools/refresh-institutional.mjs. 13Fs are quarterly, so these figures are as of each holder's last filing, not today.",
-  "generated": "2026-12-28T19:56:17.422Z",
+  "generated": "2026-12-29T17:04:32.086Z",
   "data": {
     "AAPL": {
       "pct": 0.77,
@@ -115,6 +115,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
     },
+    "BIIB": {
+      "pct": 1.17,
+      "holders": 1193,
+      "increased": 554,
+      "decreased": 432,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
     "BKNG": {
       "pct": 1.06,
       "holders": 2190,
@@ -122,6 +130,22 @@
       "decreased": 944,
       "asOf": "2026-09-30",
       "fetched": "2026-12-27"
+    },
+    "BKR": {
+      "pct": 1.1,
+      "holders": 1326,
+      "increased": 656,
+      "decreased": 514,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
+    "CCEP": {
+      "pct": 0.39,
+      "holders": 671,
+      "increased": 307,
+      "decreased": 249,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
     },
     "CDNS": {
       "pct": 0.99,
@@ -187,6 +211,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
     },
+    "CSGP": {
+      "pct": 1.22,
+      "holders": 888,
+      "increased": 337,
+      "decreased": 469,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
     "CTAS": {
       "pct": 0.79,
       "holders": 1642,
@@ -203,6 +235,46 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
     },
+    "DDOG": {
+      "pct": 1.04,
+      "holders": 1517,
+      "increased": 743,
+      "decreased": 623,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
+    "DXCM": {
+      "pct": 1.16,
+      "holders": 1194,
+      "increased": 587,
+      "decreased": 489,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
+    "EA": {
+      "pct": 1.04,
+      "holders": 1183,
+      "increased": 487,
+      "decreased": 494,
+      "asOf": "2026-06-30",
+      "fetched": "2026-12-29"
+    },
+    "EXC": {
+      "pct": 1.03,
+      "holders": 1447,
+      "increased": 623,
+      "decreased": 622,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
+    "FANG": {
+      "pct": 0.83,
+      "holders": 1406,
+      "increased": 690,
+      "decreased": 537,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
     "FTNT": {
       "pct": 0.8,
       "holders": 1929,
@@ -210,6 +282,22 @@
       "decreased": 687,
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
+    },
+    "GEHC": {
+      "pct": 1.03,
+      "holders": 1421,
+      "increased": 588,
+      "decreased": 558,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
+    "GFS": {
+      "pct": 0.98,
+      "holders": 560,
+      "increased": 279,
+      "decreased": 225,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
     },
     "GILD": {
       "pct": 1,
@@ -243,6 +331,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-27"
     },
+    "IDXX": {
+      "pct": 1.07,
+      "holders": 1460,
+      "increased": 530,
+      "decreased": 695,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
     "INTC": {
       "pct": 0.8,
       "holders": 3986,
@@ -266,6 +362,14 @@
       "decreased": 1083,
       "asOf": "2026-09-30",
       "fetched": "2026-12-27"
+    },
+    "KDP": {
+      "pct": 1.19,
+      "holders": 1012,
+      "increased": 551,
+      "decreased": 349,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
     },
     "KLAC": {
       "pct": 1.02,
@@ -298,6 +402,14 @@
       "decreased": 775,
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
+    },
+    "MDB": {
+      "pct": 1.03,
+      "holders": 1081,
+      "increased": 596,
+      "decreased": 368,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
     },
     "MDLZ": {
       "pct": 0.98,
@@ -379,6 +491,22 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
     },
+    "ODFL": {
+      "pct": 0.94,
+      "holders": 1175,
+      "increased": 522,
+      "decreased": 509,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
+    "ON": {
+      "pct": 1.22,
+      "holders": 1157,
+      "increased": 516,
+      "decreased": 493,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
     "ORLY": {
       "pct": 1,
       "holders": 1854,
@@ -459,6 +587,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
     },
+    "ROST": {
+      "pct": 1.06,
+      "holders": 1627,
+      "increased": 732,
+      "decreased": 657,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
     "SBUX": {
       "pct": 0.95,
       "holders": 2645,
@@ -474,6 +610,14 @@
       "decreased": 786,
       "asOf": "2026-09-30",
       "fetched": "2026-12-27"
+    },
+    "TEAM": {
+      "pct": 1.06,
+      "holders": 1010,
+      "increased": 557,
+      "decreased": 394,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
     },
     "TMUS": {
       "pct": 0.47,
@@ -491,6 +635,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
     },
+    "TTWO": {
+      "pct": 1.09,
+      "holders": 1294,
+      "increased": 591,
+      "decreased": 538,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
     "TXN": {
       "pct": 1.01,
       "holders": 3156,
@@ -498,6 +650,14 @@
       "decreased": 1283,
       "asOf": "2026-09-30",
       "fetched": "2026-12-27"
+    },
+    "VRSK": {
+      "pct": 1.12,
+      "holders": 1128,
+      "increased": 474,
+      "decreased": 526,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
     },
     "VRTX": {
       "pct": 1.06,
@@ -507,6 +667,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-27"
     },
+    "WBD": {
+      "pct": 0.89,
+      "holders": 1460,
+      "increased": 644,
+      "decreased": 559,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
+    },
     "WDAY": {
       "pct": 1.1,
       "holders": 1160,
@@ -514,6 +682,14 @@
       "decreased": 487,
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
+    },
+    "XEL": {
+      "pct": 1.08,
+      "holders": 1443,
+      "increased": 624,
+      "decreased": 593,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-29"
     }
   }
 }
