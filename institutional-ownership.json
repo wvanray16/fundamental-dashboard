@@ -1,7 +1,7 @@
 {
   "source": "Alpha Vantage INSTITUTIONAL_HOLDINGS (13F filings)",
   "note": "Refreshed by tools/refresh-institutional.mjs. 13Fs are quarterly, so these figures are as of each holder's last filing, not today.",
-  "generated": "2026-12-29T17:04:32.086Z",
+  "generated": "2026-12-30T16:55:15.672Z",
   "data": {
     "AAPL": {
       "pct": 0.77,
@@ -11,6 +11,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
     },
+    "ABBV": {
+      "pct": 0.87,
+      "holders": 4595,
+      "increased": 2142,
+      "decreased": 1896,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
     "ABNB": {
       "pct": 1.01,
       "holders": 1575,
@@ -18,6 +26,22 @@
       "decreased": 586,
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
+    },
+    "ABT": {
+      "pct": 0.91,
+      "holders": 3345,
+      "increased": 1533,
+      "decreased": 1391,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
+    "ACN": {
+      "pct": 0.94,
+      "holders": 2334,
+      "increased": 1109,
+      "decreased": 1041,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
     },
     "ADBE": {
       "pct": 0.96,
@@ -59,6 +83,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
     },
+    "AIG": {
+      "pct": 1.09,
+      "holders": 1310,
+      "increased": 588,
+      "decreased": 520,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
     "AMAT": {
       "pct": 0.93,
       "holders": 3840,
@@ -83,6 +115,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-27"
     },
+    "AMT": {
+      "pct": 1.1,
+      "holders": 1990,
+      "increased": 881,
+      "decreased": 880,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
     "AMZN": {
       "pct": 0.76,
       "holders": 6583,
@@ -90,6 +130,22 @@
       "decreased": 2651,
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
+    },
+    "APP": {
+      "pct": 0.81,
+      "holders": 1683,
+      "increased": 653,
+      "decreased": 919,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
+    "ARM": {
+      "pct": 0.09,
+      "holders": 1127,
+      "increased": 488,
+      "decreased": 465,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
     },
     "ASML": {
       "pct": 0.19,
@@ -107,6 +163,22 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
     },
+    "AXON": {
+      "pct": 0.98,
+      "holders": 1316,
+      "increased": 598,
+      "decreased": 539,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
+    "AXP": {
+      "pct": 0.93,
+      "holders": 3269,
+      "increased": 1395,
+      "decreased": 1370,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
     "AZN": {
       "pct": 0.54,
       "holders": 1710,
@@ -114,6 +186,22 @@
       "decreased": 736,
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
+    },
+    "BA": {
+      "pct": 0.85,
+      "holders": 2891,
+      "increased": 1121,
+      "decreased": 1340,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
+    "BAC": {
+      "pct": 0.87,
+      "holders": 3950,
+      "increased": 1778,
+      "decreased": 1705,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
     },
     "BIIB": {
       "pct": 1.17,
@@ -154,6 +242,14 @@
       "decreased": 805,
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
+    },
+    "CDW": {
+      "pct": 1.23,
+      "holders": 892,
+      "increased": 388,
+      "decreased": 392,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
     },
     "CEG": {
       "pct": 0.94,
@@ -227,6 +323,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
     },
+    "CTSH": {
+      "pct": 1.19,
+      "holders": 1126,
+      "increased": 523,
+      "decreased": 481,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
     "DASH": {
       "pct": 1.04,
       "holders": 1275,
@@ -274,6 +378,14 @@
       "decreased": 537,
       "asOf": "2026-09-30",
       "fetched": "2026-12-29"
+    },
+    "FAST": {
+      "pct": 1.01,
+      "holders": 1638,
+      "increased": 741,
+      "decreased": 634,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
     },
     "FTNT": {
       "pct": 0.8,
@@ -371,6 +483,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-29"
     },
+    "KHC": {
+      "pct": 1,
+      "holders": 1299,
+      "increased": 631,
+      "decreased": 465,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
     "KLAC": {
       "pct": 1.02,
       "holders": 2739,
@@ -394,6 +514,14 @@
       "decreased": 1552,
       "asOf": "2026-09-30",
       "fetched": "2026-12-27"
+    },
+    "LULU": {
+      "pct": 0.94,
+      "holders": 1004,
+      "increased": 387,
+      "decreased": 496,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
     },
     "MAR": {
       "pct": 0.7,
@@ -443,6 +571,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-28"
     },
+    "MRNA": {
+      "pct": 0.9,
+      "holders": 1170,
+      "increased": 692,
+      "decreased": 354,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
     "MRVL": {
       "pct": 0.88,
       "holders": 2608,
@@ -458,6 +594,14 @@
       "decreased": 3087,
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
+    },
+    "MSTR": {
+      "pct": 0.62,
+      "holders": 1144,
+      "increased": 703,
+      "decreased": 331,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
     },
     "MU": {
       "pct": 0.78,
@@ -555,6 +699,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
     },
+    "PLTR": {
+      "pct": 0.75,
+      "holders": 3521,
+      "increased": 1993,
+      "decreased": 1237,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
     "PYPL": {
       "pct": 0.86,
       "holders": 1637,
@@ -619,6 +771,14 @@
       "asOf": "2026-09-30",
       "fetched": "2026-12-29"
     },
+    "TER": {
+      "pct": 1.1,
+      "holders": 1622,
+      "increased": 702,
+      "decreased": 740,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
+    },
     "TMUS": {
       "pct": 0.47,
       "holders": 1874,
@@ -634,6 +794,14 @@
       "decreased": 1800,
       "asOf": "2026-09-30",
       "fetched": "2026-12-26"
+    },
+    "TTD": {
+      "pct": 1.06,
+      "holders": 841,
+      "increased": 350,
+      "decreased": 395,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
     },
     "TTWO": {
       "pct": 1.09,
@@ -690,6 +858,14 @@
       "decreased": 593,
       "asOf": "2026-09-30",
       "fetched": "2026-12-29"
+    },
+    "ZS": {
+      "pct": 0.59,
+      "holders": 991,
+      "increased": 538,
+      "decreased": 355,
+      "asOf": "2026-09-30",
+      "fetched": "2026-12-30"
     }
   }
 }
